@@ -1,0 +1,48 @@
+[paths]
+raw = "data/raw"
+processed = "data/processed"
+artifacts = "artifacts"
+mlflow_uri = "sqlite:///mlruns.db"
+
+# Day = TransactionDT // 86400. Each split is [previous end, this end).
+[split]
+train_end = 120
+valid_end = 150
+calib_end = 165
+# Labels in the last N days of train are masked to simulate chargeback delay.
+label_delay_days = 0
+
+[features]
+entities = ["card1", "uid"]
+windows_seconds = [3600, 86400, 604800]
+
+# Starting point; early stopping on the valid split picks the round count.
+[lightgbm]
+objective = "binary"
+learning_rate = 0.05
+num_leaves = 127
+min_child_samples = 100
+feature_fraction = 0.5
+bagging_fraction = 0.8
+bagging_freq = 1
+num_boost_round = 3000
+early_stopping_rounds = 200
+
+# Business assumptions, not industry facts. The sensitivity analysis halves and
+# doubles each one.
+[costs]
+chargeback_fee = 20.0
+false_decline_share = 0.15
+review_cost = 4.0
+review_friction = 1.0
+reviewer_catch_rate = 0.9
+review_capacity_share = 0.01
+
+[serving]
+model_path = "artifacts/model.onnx"
+intra_op_threads = 1
+
+[replay]
+url = "http://localhost:8000/score"
+bench_rps = 200
+bench_seconds = 60

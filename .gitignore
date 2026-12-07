@@ -1,0 +1,29 @@
+# private notes
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+
+# data and outputs (Kaggle rules forbid redistributing the data)
+data/
+artifacts/
+reports/
+mlruns/
+mlruns.db
+mlartifacts/
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+
+# notebooks
+.ipynb_checkpoints/
+
+.env
+.DS_Store
