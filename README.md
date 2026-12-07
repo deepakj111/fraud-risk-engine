@@ -1,21 +1,28 @@
 # fraud-risk-engine
 
-Transaction fraud scoring on the IEEE-CIS dataset (590k card-not-present
-transactions, about 3.5% fraud). The focus is on what decides whether a fraud
-model works outside a notebook: evaluation split by time so it doesn't leak,
-approve/review/decline decisions driven by a cost matrix instead of a fixed
-threshold, calibrated probabilities, a scoring API with a p99 latency budget of
-30 ms, and replaying later months through the service to see how drift shows up.
+A fraud scoring service built on the IEEE-CIS dataset: 590k card-not-present
+transactions, about 3.5% of them fraud.
 
-**Status:** in progress. The reasoning behind each choice is in
-[docs/design.md](docs/design.md). Results will be added here as they are
-measured.
+The model is a LightGBM classifier, but most of the work is around it:
+- evaluation split by time, because random splits leak customers across folds
+- approve, review, or decline chosen by expected dollar cost, with a limit on
+  how many transactions the review team can take
+- calibrated probabilities, since the cost math depends on them
+- a scoring API with a 30 ms p99 budget, using the same feature definitions
+  online and offline
+- replaying later months through the API to see which drift signals actually
+  predict higher cost
+
+This is a work in progress. The reasoning behind each choice is in
+[docs/design.md](docs/design.md), and results will go here once measured.
 
 Stack: DuckDB and Parquet for data and point-in-time features, LightGBM,
 ONNX Runtime for serving, FastAPI, MLflow for experiment tracking, Evidently for
 drift reports.
 
 ## Layout
+
+Planned; files appear as each stage is built.
 
 ```
 config.toml        split boundaries, model settings, cost assumptions
