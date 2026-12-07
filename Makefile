@@ -26,7 +26,7 @@ export: ## export the model to ONNX and run parity checks
 serve: ## run the scoring API on :8000
 	uv run uvicorn fraudrisk.serve:app --port 8000
 
-bench: ## latency benchmark against the running API
+bench: ## latency at stepped request rates against the running API
 	$(RUN) fraudrisk.replay --mode bench
 
 replay: ## replay later months through the API and build drift reports

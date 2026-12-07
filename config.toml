@@ -9,7 +9,8 @@ mlflow_uri = "sqlite:///mlruns.db"
 train_end = 120
 valid_end = 150
 calib_end = 165
-# Labels in the last N days of train are masked to simulate chargeback delay.
+# Rows in the last N days of train are dropped from training (not from
+# aggregates) to simulate chargeback delay.
 label_delay_days = 0
 
 [features]
@@ -27,6 +28,9 @@ bagging_fraction = 0.8
 bagging_freq = 1
 num_boost_round = 3000
 early_stopping_rounds = 200
+seed = 1
+deterministic = true
+force_row_wise = true
 
 # Business assumptions, not industry facts. The sensitivity analysis halves and
 # doubles each one (the catch rate through its miss rate, 1 - catch rate).
@@ -44,5 +48,6 @@ intra_op_threads = 1
 
 [replay]
 url = "http://localhost:8000/score"
-bench_rps = 200
+# Open-loop rates stepped up to find the highest one that holds p99 under 30 ms.
+bench_rps = [100, 200, 400, 800]
 bench_seconds = 60
