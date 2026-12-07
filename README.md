@@ -1,6 +1,6 @@
 # fraud-risk-engine
 
-A fraud scoring service built on the IEEE-CIS dataset: 590k card-not-present
+A fraud scoring service built on the IEEE-CIS dataset: 590k e-commerce
 transactions, about 3.5% of them fraud.
 
 The model is a LightGBM classifier, but most of the work is around it:
@@ -8,10 +8,10 @@ The model is a LightGBM classifier, but most of the work is around it:
 - approve, review, or decline chosen by expected dollar cost, with a limit on
   how many transactions the review team can take
 - calibrated probabilities, since the cost math depends on them
-- a scoring API with a 30 ms p99 budget, using the same feature definitions
-  online and offline
-- replaying later months through the API to see which drift signals actually
-  predict higher cost
+- a scoring API with a 30 ms p99 budget, whose online features are tested
+  against the offline SQL
+- replaying later months through the API to see which drift signals predict
+  higher cost
 
 This is a work in progress. The reasoning behind each choice is in
 [docs/design.md](docs/design.md), and results will go here once measured.
@@ -47,7 +47,7 @@ docs/design.md
 Needs Python 3.12, [uv](https://docs.astral.sh/uv/), and a Kaggle account that
 has accepted the
 [competition rules](https://www.kaggle.com/competitions/ieee-fraud-detection/rules).
-The stages are being built in order, so later targets don't work yet.
+Stages are built in order; only `make setup` works so far.
 
 ```bash
 make setup     # install dependencies

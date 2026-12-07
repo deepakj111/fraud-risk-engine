@@ -29,7 +29,7 @@ num_boost_round = 3000
 early_stopping_rounds = 200
 
 # Business assumptions, not industry facts. The sensitivity analysis halves and
-# doubles each one.
+# doubles each one (the catch rate through its miss rate, 1 - catch rate).
 [costs]
 chargeback_fee = 20.0
 false_decline_share = 0.15
