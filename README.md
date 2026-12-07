@@ -1,15 +1,17 @@
 # fraud-risk-engine
 
 A scoring service that decides approve, review, or decline for each
-card-not-present order at checkout, by expected dollar cost to whoever carries
-the chargeback. Built on IEEE-CIS: 590k e-commerce transactions, about 3.5% of
-them fraud. Leaderboard AUCs on this well-worn dataset come from a different
-split and aren't the goal.
+card-not-present order at a US online merchant's checkout, by expected dollar
+cost to the merchant, who carries the chargeback. Built on IEEE-CIS: 590k
+e-commerce transactions, about 3.5% of them fraud. Leaderboard AUCs on this
+well-worn dataset come from a different split and aren't the goal.
 
 The model is a LightGBM classifier, but most of the work is around it:
 - evaluation split by time, because random splits leak customers across folds,
   with intervals from a bootstrap over customers
-- the cheapest action per order, with a limit on how many go to review
+- the cheapest action per order, with a limit on how many go to review, checked
+  against Visa's 1.5% monthly fraud-and-dispute limit, which per-order costs
+  don't price
 - calibrated probabilities, since the cost math depends on them
 - a scoring API with a 30 ms p99 budget, whose online features are tested
   against the offline SQL

@@ -4,23 +4,73 @@ What I'm building and why. The decision log at the end records changes.
 
 ## Problem
 
-An online merchant scores each card-not-present order at checkout: approve,
-hold for manual review, or decline. I take the view of whoever carries the
-chargeback, the merchant or a provider that guarantees its payments. The score
-sits on the checkout path, so I assume a budget of 30 ms at p99, measured from
-the client.
+A US online merchant scores each card-not-present order at checkout: approve,
+hold for manual review, or decline. The merchant carries the chargeback on
+approved fraud, so its costs set the policy. The score sits on the checkout
+path, so I assume a budget of 30 ms at p99, measured from the client.
+
+The losses are real and sit where this system sits. The Nilson Report puts
+worldwide card fraud losses at $33.4 billion in 2024, with the US carrying 42%
+of losses on 26% of card volume
+([Nilson](https://nilsonreport.com/articles/card-fraud-losses-worldwide-2024/)),
+and attributes most US losses to card-not-present fraud. Fraud is only part of
+the bill: a declined good order is lost revenue, and some of those customers
+don't return. Card networks add a hard limit. From April 2026, a US merchant
+whose fraud reports plus disputes exceed 1.5% of its Visa card-not-present
+transactions in a month, with at least 1,500 of them, is classed as excessive
+under Visa's Acquirer Monitoring Program
+([fact sheet](https://corporate.visa.com/content/dam/VCOM/corporate/visa-perspectives/security-and-trust/documents/visa-acquirer-monitoring-program-fact-sheet-2025.pdf)).
 
 I pick models by total cost: fraud that gets through, good customers who get
 declined, and analyst time spent on reviews. I assume a review team that can
-look at 1% of orders. Success means beating the cheapest baseline on cost per
-1,000 orders by more than the uncertainty, within review capacity. AUC is
-reported, but it doesn't decide anything.
+look at 1% of orders. Merchant Risk Council surveys from 2014 and 2016 put manual
+review at 8 to 15% of orders
+([MRC 2017](https://www.slideshare.net/slideshow/mrc-2017-global-payments-survey/74332220)),
+so 1% is a small team and the queue limit binds. Success means beating the
+cheapest baseline on cost per 1,000 orders by more than the uncertainty, within
+review capacity, and saying whether that policy stays under Visa's 1.5% line.
+AUC is reported, but it doesn't decide anything.
+
+I model the merchant, not a payment guarantor, although the data comes from a
+guarantor (see Data). The two disagree on one number: a declined good order
+costs the merchant its margin, but costs a guarantor only its fee, so a
+guarantor would decline much more readily. The false-decline share in
+`config.toml` is the merchant's.
+
+## Prior work
+
+No single method here is new. What I follow:
+- The policy is Bayes minimum risk with costs that depend on the order: take the
+  action with the lowest expected cost given a probability and the amount.
+  [Bahnsen et al. (2013)](https://orbilu.uni.lu/handle/10993/10602) applied it
+  to card fraud and reported lower cost than fixed thresholds.
+- [Dal Pozzolo et al. (2017)](https://boracchi.faculty.polimi.it/docs/2017_FraudsTNNLS.pdf)
+  showed, on more than 75 million e-commerce transactions, that labels arrive
+  late and that the recent ones come only from alerts analysts checked. That is
+  why I simulate label delay and compute cost on observable labels.
+- The ULB and Worldline
+  [handbook](https://fraud-detection-handbook.github.io/fraud-detection-handbook/)
+  (Le Borgne et al., 2022) evaluates against a fixed daily number of alerts that
+  investigators can check, the same constraint as the review capacity here.
+- Stripe described letting a random share of would-be blocks through, so it can
+  estimate what blocked orders would have done
+  ([Manapat, 2015](https://www.infoq.com/presentations/stripe-ml-models-fraud)).
+  I don't build it (see Not building), but it's the standard answer to selective
+  labels.
+- Commercial tools make the same three-way call: Stripe Radar blocks high-risk
+  payments and sends elevated-risk ones to a review queue
+  ([docs](https://docs.stripe.com/radar/reviews)).
+
+Public IEEE-CIS work mostly optimizes AUC, often on a random split. Public fraud
+API projects mostly wrap a classifier in a service without a decision policy. I
+haven't found one that combines a time split, calibration, a capacity-limited
+cost policy, tested offline/online feature parity, and drift measured in
+dollars on one real dataset. Doing those together, with measurements, is the
+work.
 
 ## Data
 
-IEEE-CIS Fraud Detection (Vesta, Kaggle 2019). It's heavily used, but few public
-datasets have transaction order, fields to reconstruct customers, and a later
-unlabeled period. Leaderboard AUCs use a different split and aren't comparable.
+IEEE-CIS Fraud Detection (Vesta, Kaggle 2019).
 
 | file | rows | columns |
 |---|---|---|
@@ -33,9 +83,28 @@ an unknown start, covering about six months. The Kaggle test files cover the
 next six months, after a gap of about a month, with no public labels; I use them
 only for drift replay.
 
+Vesta guarantees card-not-present payments for merchants, starting in telecom,
+so this is a guarantor's book across many merchants, not one shop's orders. At
+3.5% fraud it's a high-risk book: approving everything would put a merchant at
+more than twice Visa's 1.5% line. The competition doesn't say whether orders
+Vesta declined are in the data. If they aren't, the model learns only from what
+an earlier system let through, and its scores on the orders that system blocked
+are untested.
+
 Vesta labels a transaction with a reported chargeback as fraud, along with later
-transactions linked to the same card, account, email, or address. So fraud labels
-cluster by customer.
+transactions linked to the same card, account, email, or address. So fraud
+labels cluster by customer, and some labeled transactions never had a
+chargeback of their own.
+
+Other public sets each miss something I need. The ULB credit card data covers
+two days with PCA-transformed features: too short for drift, and no fields to
+build customers from. PaySim is simulated mobile money. Feedzai's
+[Bank Account Fraud](https://github.com/feedzai/bank-account-fraud) suite is
+generated from account-opening applications, not purchases, though its age and
+income columns make it the set for fairness work. IEEE-CIS has real
+transactions in time order, fields to reconstruct customers, and a later
+unlabeled period. It's heavily used, and leaderboard AUCs use a different split
+and aren't comparable.
 
 ## Evaluation setup
 
@@ -58,8 +127,10 @@ days old.
 
 Metrics:
 - ranking: PR-AUC, ROC-AUC, recall at 1% false positive rate
-- money: expected cost per 1,000 transactions, share of fraud dollars caught,
-  false-decline rate
+- money: expected cost per 1,000 transactions, approval rate, share of fraud
+  dollars caught, false-decline rate
+- network limit: approved fraud as a share of approved orders, a lower bound on
+  Visa's ratio, which also counts non-fraud disputes the data doesn't have
 - calibration: log loss, Brier score, expected calibration error
 
 Calib and test are two to three weeks each, and a few large frauds can swing
@@ -162,12 +233,54 @@ transaction goes to review only when that saves at least some minimum over the
 next-best action, which it gets otherwise. I set the minimum on calib so reviews
 come to 1% of volume, and report the daily review rate on test.
 
-The table prices each order on its own, so a small approved fraud that is a
-card test ahead of a larger one costs more than it says.
+The table prices each order on its own, which misses two things. A small
+approved fraud that is a card test ahead of a larger one costs more than it
+says. And Visa's ratio counts orders, not dollars: the cost policy approves
+small frauds because declining them saves little, yet each counts toward the
+1.5% line as much as a large one. I measure the ratio on calib. If it's over
+the line, I add one parameter there, a probability above which every order is
+declined whatever its amount, set to the highest value that brings the ratio
+under, and report both policies on test, so the price of the constraint is a
+number.
 
-All cost numbers are my assumptions, in `config.toml`. A sensitivity table
-shows total cost and action rates with each halved and doubled (the catch rate
-through its miss rate, since 0.9 can't double).
+All cost numbers are my assumptions, in `config.toml`. Processor chargeback
+fees I found run from $15 to about $100, so the $20 fee is near the low end. A
+sensitivity table shows total cost and action rates with each assumption halved
+and doubled (the catch rate through its miss rate, since 0.9 can't double).
+
+## Payments rules and regulation
+
+What applies to the US merchant modeled here, and what would change elsewhere.
+
+3-D Secure is optional in the US. A successful challenge moves liability for
+fraud chargebacks to the issuer, and some shoppers abandon at the challenge. It
+would be a fourth action, with near-zero fraud cost and an abandonment cost on
+good orders. IEEE-CIS has no challenge outcomes, so the abandonment rate would be
+a guess, and I leave the action out. In the EEA, PSD2 requires strong
+authentication for most online card payments, and a provider may skip it on
+low-risk orders only while its fraud rate stays under 0.13% for orders up to
+€100 and 0.06% up to €250
+([EBA Q&A](https://www.eba.europa.eu/single-rule-book-qa/-/qna/view/publicId/2018_4034)).
+There the policy would need the challenge action and a fraud-rate constraint,
+which is a different project.
+
+PCI DSS: a real service would receive processor tokens, not card numbers, and
+the drift-mode request logs would fall in scope if they held card data.
+IEEE-CIS card fields are already anonymized.
+
+Automated decisions about people: declining a purchase isn't a credit decision,
+so US adverse-action rules for credit don't apply. Under GDPR, a decision based
+solely on automated processing with a significant effect gives the customer a
+right to human intervention and an explanation
+([Art. 22](https://gdpr-text.com/en/read/article-22/)); the review path and
+reason codes for reviewed orders would be where that starts. The EU AI Act lists
+credit scoring as high-risk but excludes systems used to detect financial fraud
+([Annex III](https://ai-act-service-desk.ec.europa.eu/en/ai-act/annex-3)).
+
+Fairness: IEEE-CIS has no protected attributes, so I can't measure disparate
+impact, and email domain, device, and address can act as proxies. The
+false-decline splits by product code and identity presence are the only slices
+the data allows.
 
 ## Serving
 
@@ -204,8 +317,7 @@ stage or to queueing.
 Known limitation: in-process state means one worker, and a restart loses updates
 since the snapshot, so velocity features undercount until their windows refill.
 A shared store keyed by entity would fix both; the state sits behind one small
-class to contain that change. A real deployment would also receive card tokens,
-not card data.
+class to contain that change.
 
 ## Drift replay
 
@@ -230,9 +342,14 @@ system would see (chargebacks on approvals after the delay, analyst outcomes on
 reviews, nothing on declines). The gap shows what monitoring on observed labels
 misses, and the observed set is what a retrained model would learn from.
 
-Some features, such as `D` columns converted to dates, drift by construction
-without hurting the model. I want to measure which drift signals predict a cost
-increase; nine weeks can show that for this data, not establish a rule.
+The policy's cut-offs are right only while calibration holds, so on the labeled
+replay I also track, each week, mean predicted probability against the observed
+fraud rate (overall and by amount band) and the approved-fraud ratio against
+the 1.5% line. Some features, such as `D` columns converted to dates, drift by
+construction without hurting the model. I want to measure which signals predict
+a cost increase. My guess is that calibration drift will track cost more closely
+than feature drift; nine weeks can test that for this data, not establish a
+rule.
 
 Review and decline rates need same-day action: a jump overflows the queue or
 turns good customers away, and the review minimum is the first lever. Feature
@@ -249,6 +366,10 @@ on a drift alert.
   offline version of shadow mode.
 - Reason codes in the API. Analysts need them; I'd compute SHAP values for
   reviewed orders outside the scoring path.
+- A 3-D Secure challenge action (see Payments rules and regulation).
+- An analyst-editable rules layer (allow and block lists). Real systems have
+  one in front of the model; here it would be a config file with nothing to
+  measure.
 - An exploration holdout. A live system must review a small random share of
   would-be declines to learn whether they were right; every row here already
   has a label.
@@ -267,6 +388,10 @@ on a drift alert.
   slice limits how much this can flatter results.
 - Vesta computed the `C`, `D` and `V` columns, and I can't check whether they used
   only earlier data. My leakage test covers my own aggregates.
+- Whether orders Vesta declined are in the data, and how many labeled frauds
+  were propagated rather than charged back. Neither can be read from the data,
+  and both bias cost: the first toward orders an earlier system approved, the
+  second toward more chargebacks than a merchant would see.
 - The drift study has under three out-of-sample weeks. A second model trained
   before day 60 would give four months with the same code.
 
@@ -289,3 +414,9 @@ on a drift alert.
   intervals over customer keys decide ties. Equal-count ECE bins. Stepped
   benchmark rates. One versioned bundle; idempotent transaction IDs; no start
   without a snapshot; amount-rule fallback. Cost from observable labels too.
+- 2026-12-07: US merchant only, not a guarantor, since the two price a false
+  decline differently. Visa's 1.5% monthly fraud-and-dispute ratio reported
+  against the policy, with a decline cap set on calib if it's exceeded.
+  Approval rate added. Weekly calibration tracked in the labeled replay. 3-D
+  Secure left out for lack of challenge data. Prior work, dataset selection
+  effects, and payments rules written down.
